@@ -1,88 +1,106 @@
-# Vevor-BLE-ESPHOME
+# Vevor Diesel-Standheizung (BLE): ESPHome + Home Assistant
 
-# ESPHome – Vevor Diesel Standheizung (BLE)
+Erweiterung zu [Knutnoh/Vevor-BLE-ESPHOME](https://github.com/Knutnoh/Vevor-BLE-ESPHOME) (MIT-Lizenz;
+beim Veröffentlichen den Lizenzhinweis des Originals beibehalten).
 
-Integration einer **Vevor Diesel-Standheizung mit Bluetooth (BLE)** in [ESPHome](https://esphome.io).  
-Damit lässt sich die Heizung über Home Assistant oder die ESPHome-Weboberfläche komfortabel steuern und überwachen.
+> **Sicherheit:** Abgas immer sicher ins Freie führen. Ein eigenständiger CO-Melder ist Pflicht, erst recht bei
+> unbeaufsichtigtem Heizen („Warm um“, Zeitplan, NFC). Die Heizung nie im Betrieb vom Strom trennen.
+> Nutzung auf eigene Verantwortung; nicht alle Funktionen sind an jeder Heizung erprobt.
 
----
+## Funktionen
 
-## Unterschiede zu [Bruciatore_BLE](https://github.com/edwardtfn/Bruciatore_BLE)
+- Animiertes Dashboard mit zwei Ansichten (Bedienung, Details) und Schnittgrafik der Heizung
+- Ein/Aus-Knopf inklusive Steckdose und Nachlauf, Abschaltschutz, Unterspannungsschutz
+- „Warm um …“ mit gelernter Aufheizrate, Zeitplan, NFC-Tag, Handy-Meldung mit Knöpfen (abschaltbar)
+- Tank, Verbrauch, Kosten (Diesel und Strom), Wartungserinnerungen (alles Schätzwerte)
 
-Diese Implementierung arbeitet mit **drei UUIDs**:
+## Inhalt
 
-- `fff0` → Service UUID  
-- `fff1` → Characteristic (Empfang, Notify)  
-- `fff2` → Characteristic (Senden, Write)  
-
-👉 Die Werte sind im Code definiert und können bei Bedarf angepasst werden.  
-Dadurch ist die Lösung flexibler und auch für verschiedene Modellvarianten der Heizung nutzbar.
-
----
-
-## Features
-
-- 🔥 Heizung **Ein/Aus**  
-- 🌡️ Zieltemperatur (Automatik-Modus)  
-- 💨 Gebläsestufen (Manuell-Modus)  
-- 🔄 Moduswechsel: Automatik ↔ Manuell  
-- 🌬️ Lüftermodus  
-- 🏔️ Höhenmodus (High Altitude Mode)  
-- 📊 Sensoren:
-  - Betriebsmodus (Manuell/Automatik) momentan nur von manuell auf Automatik
-  - Heizungsstatus (inkl. Phasen: Aufwärmen, Zündung, Heizen etc.)  
-  - Raumtemperatur  
-  - Schalentemperatur  
-  - Batteriespannung  
-  - Zielwert  
-  - Fehlercode (E2 bis E10, CO-Alarm)  
-  - Daten aktuell (Verbindung zur Heizung)  
-
----
-
-## Sicheres Schalten
-
-Die Heizung kennt für Ein und Aus nur **einen Umschaltbefehl**. Deshalb gilt:
-
-- Gesendet wird nur, wenn der gemeldete Zustand vom gewünschten abweicht. Ohne Bestätigung wird bis zu dreimal gesendet.
-- Während Abkühlen oder Lüften wird "Ein" abgelehnt.
-- Ein Neustart des ESP schaltet die Heizung nicht.
-- Kommt 30 s lang nichts von der Heizung, stehen die Werte auf unbekannt, und Temperatur- und Stufenbefehle sind gesperrt.
-
-⚠️ Das ist keine Sicherheitseinrichtung. Die Heizung verbrennt Kraftstoff: CO-Melder verwenden und nicht unbeaufsichtigt betreiben, wo das gefährlich ist. Nutzung auf eigene Gefahr.
-
-Die Zuordnung der Raumtemperatur und der Fehlercodes stammt aus [homeassistant-diesel-heater](https://github.com/Spettacolo83/homeassistant-diesel-heater) (MIT).
-
----
+| Datei | Zweck |
+|---|---|
+| `esphome/vevor-standheizung.yaml` | ESPHome-Config |
+| `homeassistant/dashboard.yaml` | Lovelace-Dashboard |
+| `homeassistant/package-standheizung.yaml` | Start/Stopp, Zeitplan, Tank, Schutzfunktionen (Basis) |
+| `homeassistant/package-standheizung-extras.yaml` | Restlaufzeit, Kosten, Wartung |
+| `homeassistant/package-standheizung-komfort.yaml` | „Warm um“, Handy-Meldung, NFC |
+| `homeassistant/automation-abschalten-nach-abkuehlen.yaml` | Optional: Steckdose nach dem Abkühlen abschalten |
+| `homeassistant/automation-co-alarm-benachrichtigung.yaml` | Optional: Meldung bei CO-Alarm |
 
 ## Voraussetzungen
 
-- ESP32-Board (z. B. `esp32dev`)  
-- Installiertes [ESPHome](https://esphome.io)  
-- Vevor Diesel-Standheizung mit Bluetooth (BLE)  
+- ESP32 mit eigener Stromversorgung, WLAN-Steckdose mit Leistungsmessung für das Netzteil der Heizung
+- Ein Raumtemperatursensor in Home Assistant
+- HACS-Karten: `button-card`, `mushroom`, `apexcharts-card`, `auto-entities`, `card-mod`
 
----
+## Einrichtung
 
-## Installation
+1. **ESPHome:** `secrets.yaml` mit `wifi_ssid` und `wifi_password` anlegen und flashen. Das Passwort des
+   Fallback-WLANs in der Config ändern. Die Heizung über den Button **Heizung suchen** koppeln (oder
+   `heater_mac` eintragen).
+2. **Entitäten ersetzen:** In allen Dateien unter `homeassistant/` per Suchen/Ersetzen die eigenen IDs eintragen:
 
-1. YAML in dein ESPHome-Projekt übernehmen und in `secrets.yaml` `wifi_ssid` und `wifi_password` eintragen.
-2. Auf den ESP32 flashen. Eine MAC-Adresse musst du **nicht** eintragen.
-3. Hersteller-App schließen und in Home Assistant oder auf der Weboberfläche des ESP auf **"Heizung suchen"** drücken (dauert 30 s).
-4. Wird genau eine Heizung in der Nähe gefunden, wird sie übernommen. Sonst zeigt **"Heizung Suche"** eine Liste: die passende Nummer bei **"Heizung waehlen"** eintragen.
-5. **"Heizung Adresse"** zeigt die verwendete Adresse. Sie bleibt nach einem Neustart gespeichert, **"Heizung vergessen"** löscht sie.
+   | Platzhalter | Bedeutung |
+   |---|---|
+   | `diesel_standheizung_5bacf8` | Präfix deines ESP32 (Gerätename + MAC-Suffix) |
+   | `switch.standheizung_steckdose` | WLAN-Steckdose |
+   | `switch.standheizung_kindersicherung` | Kindersicherung der Steckdose |
+   | `sensor.standheizung_steckdose_leistung` | Leistungsmessung in W |
+   | `sensor.raum_temperatur` | Raumtemperatursensor |
 
-⚠️ Stehen mehrere Heizungen in der Nähe (z. B. auf dem Campingplatz), prüfe, dass du deine erwischt hast. Zum Suchen nur die eigene mit Strom zu versorgen ist am sichersten.
+   Hat die Steckdose keine Kindersicherung, die zugehörigen Schritte in den Skripten löschen.
+3. **Eigene Helfer für die Laufzeit:** `sensor.standheizung_laufzeit_aktuell`,
+   `sensor.standheizung_laufzeit_heute` und `sensor.letzter_einschaltzeitpunkt` sind nicht enthalten.
+   Selbst anlegen oder die Kacheln aus dem Dashboard entfernen.
+4. **Pakete:** Die drei `package-*.yaml` nach `config/packages/` kopieren, dabei als `standheizung.yaml`,
+   `standheizung_extras.yaml` und `standheizung_komfort.yaml` benennen. In `configuration.yaml`:
 
-### Feste Adresse (optional)
+   ```yaml
+   homeassistant:
+     packages: !include_dir_named packages
+   ```
 
-Wer die Adresse kennt, kann sie in den **Substitutions** eintragen:
+   Danach Home Assistant neu starten.
+5. **Dashboard:** Neues Dashboard → Raw-Konfigurationseditor → Inhalt von `dashboard.yaml` einfügen.
+6. **Werte einstellen:** Mindestspannung, Wunschtemperatur, Heizdauer, Tankgröße, Diesel- und Strompreis,
+   Service- und Freibrenn-Intervall. Neue Zahlenfelder stehen anfangs auf dem Minimum.
 
-```yaml
-substitutions:
-  name: bt-vevor-ble
-  friendly_name: Diesel_Standheizung
-  heater_mac: "00:00:00:00:00:00"   # 00:... = per Knopfdruck suchen
-  service_uuid: "0000fff0-0000-1000-8000-00805f9b34fb"
-  char_fff1_uuid: "0000fff1-0000-1000-8000-00805f9b34fb"
-  char_fff2_uuid: "0000fff2-0000-1000-8000-00805f9b34fb"
-```
+## Änderungen gegenüber dem Original
+
+- **CO-Alarm:** Die Heizung meldet ihn als Störungscode 11. Das Original zeigt ihn im Fehlertext
+  (`CO-Alarm`). Zusätzlich gibt es hier den Binary-Sensor `CO-Alarm` (Geräteklasse Kohlenmonoxid) für
+  Dashboard und Automationen.
+- **Betriebszustand:** Gemessener Ablauf `0, 1, 3, 7, 5` beim Start und `3, 1, 0` beim Abkühlen.
+  Code 5 ist der Normalbetrieb („Heizen“), Code 7 heißt „Stabilisierung“. Unbekannte Codes erscheinen als
+  „Zustand N“. Dazu der Diagnose-Sensor `Betriebszustand Code`.
+- **ESP Status:** Binary-Sensor für die Verbindung ESP ↔ Home Assistant. Ob die Heizung selbst Daten
+  liefert, zeigt der Sensor `Daten aktuell` aus dem Original.
+- **Dieselverbrauch (geschätzt):** `Kraftstoffrate` (L/h) und `Dieselverbrauch gesamt` (L, bleibt nach einem
+  Neustart erhalten). Die Rate kommt aus den Verbrauchswerten je Gebläsestufe laut Anleitung
+  (Substitutions `rate_l1` … `rate_l6`, im Automatikmodus `rate_auto` als Durchschnitt) und zählt nur, wenn die
+  Heizung brennt. Es ist eine Schätzung und keine Messung. Bei fehlenden Daten oder einer Störung steht die
+  Rate auf 0.
+- **Fehler-Sensor:** Heißt wie in dieser Config-Reihe `Heizung Fehler` (Original: `Fehler`), damit die
+  Entity-ID gleich bleibt.
+- **Raumtemperatur:** wie im Original `Byte 11 − 30`.
+- **Modus** wechselt in beide Richtungen, **Zieltemperatur** wird direkt gesetzt (mit Einzelschritten als Rückfall).
+- **Zusätzliche Werte:** volle Schalentemperatur, Höhe, Höhenmodus, Auto Start/Stopp (nur Anzeige), Button „Uhr stellen“.
+  Protokollangaben aus [homeassistant-diesel-heater](https://github.com/Spettacolo83/homeassistant-diesel-heater) (MIT).
+
+## CO-Alarm im Dashboard
+
+Bei Alarm erscheint oben ein rotes, pulsierendes Banner, die Hero-Karte wird rot (`CO-ALARM`) und der
+Fehlerstatus zeigt `CO-Alarm`. Zum Testen der Darstellung in Home Assistant unter Entwicklerwerkzeuge →
+Zustände den Zustand von `binary_sensor.diesel_standheizung_5bacf8_co_alarm` kurzzeitig auf `on` setzen
+(beim nächsten Update überschreibt ihn die Heizung wieder).
+
+**Wichtig:** Dieser Alarm ist eine Meldung der Heizung und ersetzt keinen eigenständigen CO-Melder.
+
+## Automation „Abschalten nach Abkühlen“
+
+Die Steckdose wird nicht mehr bei „Schalentemperatur < 50 °C“ ausgeschaltet, denn der erste Messwert nach
+dem Einschalten ist immer kalt. Die Automation startet nur, wenn der Status auf „Kühlphase“ wechselt,
+wartet dann auf „AUS“ und Schale < 50 °C, prüft nach einer Minute erneut und schaltet erst dann ab.
+Zusätzlich gibt es ein Sicherheitsnetz: steht die Heizung 60 Minuten auf „AUS“ und die Steckdose ist noch an,
+wird ebenfalls abgeschaltet (zweiten Auslöser `leerlauf` löschen, wenn das nicht gewünscht ist).
+
+**Sicherheitshinweis:** Die Heizung nie im Betrieb vom Strom trennen – immer erst die Kühlphase abwarten.

@@ -1,0 +1,378 @@
+# ============================================================
+#  Standheizung: Ein-Knopf-Start, Vorheizen nach Zeitplan, Tankanzeige
+#
+#  Einbinden:
+#  1. Diese Datei nach  config/packages/standheizung.yaml  kopieren
+#  2. In configuration.yaml (einmalig):
+#       homeassistant:
+#         packages: !include_dir_named packages
+#     (gibt es "homeassistant:" schon, nur die packages-Zeile ergänzen)
+#  3. Konfiguration prüfen und Home Assistant neu starten
+# ============================================================
+
+input_boolean:
+  standheizung_zeitplan:
+    name: Vorheizen aktiv
+    icon: mdi:clock-check
+
+  standheizung_strom_schutz:
+    name: Bei Abschaltung im Betrieb wieder einschalten
+    icon: mdi:shield-refresh
+
+input_datetime:
+  standheizung_startzeit:
+    name: Startzeit
+    has_date: false
+    has_time: true
+
+input_select:
+  standheizung_wiederholung:
+    name: Wiederholung
+    icon: mdi:repeat
+    options:
+      - Einmalig
+      - Täglich
+      - Werktags
+
+input_number:
+  standheizung_min_spannung:
+    name: Mindestspannung
+    icon: mdi:car-battery
+    min: 9
+    max: 13
+    step: 1
+    unit_of_measurement: "V"
+    mode: box
+  standheizung_nur_unter:
+    name: Nur starten unter
+    icon: mdi:thermometer-low
+    min: 0
+    max: 30
+    step: 1
+    unit_of_measurement: "°C"
+    mode: box
+  standheizung_heizdauer:
+    name: Heizdauer (0 = ohne Limit)
+    icon: mdi:timer-sand
+    min: 0
+    max: 240
+    step: 5
+    unit_of_measurement: "min"
+    mode: box
+  standheizung_tankgroesse:
+    name: Tankgröße
+    icon: mdi:barrel
+    min: 1
+    max: 50
+    step: 0.5
+    unit_of_measurement: "L"
+    mode: box
+  standheizung_tank_warnung:
+    name: Warnen unter
+    icon: mdi:alert
+    min: 0
+    max: 20
+    step: 0.5
+    unit_of_measurement: "L"
+    mode: box
+  # Zählerstand beim letzten Tanken (wird automatisch gesetzt)
+  standheizung_stand_beim_tanken:
+    name: Zählerstand beim Tanken
+    min: 0
+    max: 100000
+    step: 0.01
+    unit_of_measurement: "L"
+    mode: box
+
+input_button:
+  standheizung_getankt:
+    name: Vollgetankt
+    icon: mdi:gas-station
+
+timer:
+  standheizung_heizdauer:
+    name: Restliche Heizdauer
+    restore: true
+
+template:
+  - binary_sensor:
+      - name: Standheizung Unterspannung
+        unique_id: standheizung_unterspannung
+        device_class: problem
+        delay_on: "00:00:30"
+        availability: "{{ has_value('sensor.diesel_standheizung_5bacf8_batteriespannung') }}"
+        state: >-
+          {{ states('sensor.diesel_standheizung_5bacf8_batteriespannung') | float(99)
+             < states('input_number.standheizung_min_spannung') | float(0) }}
+  - sensor:
+      - name: Standheizung Tankinhalt
+        unique_id: standheizung_tankinhalt
+        unit_of_measurement: "L"
+        icon: mdi:fuel
+        availability: >-
+          {{ has_value('sensor.diesel_standheizung_5bacf8_dieselverbrauch_gesamt') }}
+        state: >-
+          {% set gesamt = states('sensor.diesel_standheizung_5bacf8_dieselverbrauch_gesamt') | float(0) %}
+          {% set stand = states('input_number.standheizung_stand_beim_tanken') | float(0) %}
+          {% set tank = states('input_number.standheizung_tankgroesse') | float(0) %}
+          {{ [tank - ([gesamt - stand, 0] | max), 0] | max | round(2) }}
+
+script:
+  standheizung_starten:
+    alias: Standheizung starten
+    icon: mdi:fire
+    mode: single
+    sequence:
+      # ein laufendes Ausschalten abbrechen
+      - action: script.turn_off
+        target:
+          entity_id: script.standheizung_stoppen
+      - condition: template
+        value_template: >-
+          {{ not states('sensor.diesel_standheizung_5bacf8_heizungsstatus').startswith('EIN') }}
+      # Steckdose einschalten (vorher Kindersicherung lösen)
+      - if:
+          - condition: state
+            entity_id: switch.standheizung_steckdose
+            state: "off"
+        then:
+          - action: switch.turn_off
+            target:
+              entity_id: switch.standheizung_kindersicherung
+          - delay: "00:00:03"
+          - action: switch.turn_on
+            target:
+              entity_id: switch.standheizung_steckdose
+      # Warten, bis die Heizung Daten liefert und "AUS" meldet
+      - wait_template: >-
+          {{ is_state('sensor.diesel_standheizung_5bacf8_heizungsstatus', 'AUS') }}
+        timeout: "00:15:00"
+        continue_on_timeout: true
+      - if:
+          - condition: template
+            value_template: >-
+              {{ not wait.completed
+                 or not is_state('sensor.diesel_standheizung_5bacf8_heizung_fehler', 'Kein Fehler') }}
+        then:
+          - action: notify.notify
+            data:
+              title: Standheizung nicht gestartet
+              message: >-
+                Status: {{ states('sensor.diesel_standheizung_5bacf8_heizungsstatus') }},
+                Fehler: {{ states('sensor.diesel_standheizung_5bacf8_heizung_fehler') }}
+          - stop: Heizung nicht bereit
+      - if:
+          - condition: template
+            value_template: >-
+              {{ states('sensor.diesel_standheizung_5bacf8_batteriespannung') | float(99)
+                 < states('input_number.standheizung_min_spannung') | float(0) }}
+        then:
+          - action: notify.notify
+            data:
+              title: Standheizung nicht gestartet
+              message: >-
+                Unterspannung: {{ states('sensor.diesel_standheizung_5bacf8_batteriespannung') }} V
+          - stop: Unterspannung
+      - delay: "00:00:03"
+      - action: switch.turn_on
+        target:
+          entity_id: switch.diesel_standheizung_5bacf8_heizung_ein_aus
+      - wait_template: >-
+          {{ states('sensor.diesel_standheizung_5bacf8_heizungsstatus').startswith('EIN') }}
+        timeout: "00:01:30"
+        continue_on_timeout: true
+      - if:
+          - condition: template
+            value_template: "{{ not wait.completed }}"
+        then:
+          - action: notify.notify
+            data:
+              title: Standheizung nicht gestartet
+              message: Die Heizung hat den Einschaltbefehl nicht bestätigt.
+
+  standheizung_stoppen:
+    alias: Standheizung stoppen
+    icon: mdi:power
+    mode: restart
+    sequence:
+      - action: script.turn_off
+        target:
+          entity_id: script.standheizung_starten
+      - condition: state
+        entity_id: switch.standheizung_steckdose
+        state: "on"
+      - action: switch.turn_off
+        target:
+          entity_id: switch.diesel_standheizung_5bacf8_heizung_ein_aus
+      # Erst den Nachlauf abwarten, dann den Strom trennen
+      - delay: "00:00:30"
+      - wait_template: "{{ is_state('sensor.diesel_standheizung_5bacf8_heizungsstatus', 'AUS') and states('sensor.diesel_standheizung_5bacf8_schalentemperatur') | float(999) < 50 }}"
+        timeout: "00:30:00"
+        continue_on_timeout: true
+      - delay: "00:00:30"
+      - if:
+          - condition: template
+            value_template: "{{ is_state('sensor.diesel_standheizung_5bacf8_heizungsstatus', 'AUS') and states('sensor.diesel_standheizung_5bacf8_schalentemperatur') | float(999) < 50 }}"
+        then:
+          - action: switch.turn_off
+            target:
+              entity_id: switch.standheizung_kindersicherung
+          - delay: "00:00:05"
+          - action: switch.turn_off
+            target:
+              entity_id: switch.standheizung_steckdose
+        else:
+          - action: notify.notify
+            data:
+              title: Standheizung – Strom bleibt an
+              message: Abkühlen nicht bestätigt. Bitte Heizung prüfen.
+
+automation:
+  - id: standheizung_strom_schutz
+    alias: Standheizung – Strom im Betrieb getrennt
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id: switch.standheizung_steckdose
+        from: "on"
+        to: "off"
+    conditions:
+      - condition: template
+        value_template: >-
+          {% set s = states('sensor.diesel_standheizung_5bacf8_heizungsstatus') %}
+          {{ s.startswith('EIN') or s in ['Kühlphase', 'Lüften'] }}
+    actions:
+      # Nie automatisch bei CO-Alarm wieder einschalten
+      - if:
+          - condition: state
+            entity_id: input_boolean.standheizung_strom_schutz
+            state: "on"
+          - condition: template
+            value_template: "{{ not is_state('sensor.diesel_standheizung_5bacf8_heizung_fehler', 'CO-Alarm') }}"
+        then:
+          - delay: "00:00:05"
+          - action: switch.turn_on
+            target:
+              entity_id: switch.standheizung_steckdose
+      - action: notify.notify
+        data:
+          title: Standheizung – Strom im Betrieb getrennt
+          message: >-
+            Die Steckdose wurde ausgeschaltet, während die Heizung lief oder
+            abkühlte. {{ 'Sie ist wieder eingeschaltet.' if is_state('switch.standheizung_steckdose', 'on')
+            else 'Bitte wieder einschalten, damit die Heizung nachlaufen kann.' }}
+
+  - id: standheizung_unterspannung_warnen
+    alias: Standheizung – Unterspannung melden
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.standheizung_unterspannung
+        to: "on"
+    actions:
+      - action: notify.notify
+        data:
+          title: Standheizung – Unterspannung
+          message: "Versorgung nur {{ states('sensor.diesel_standheizung_5bacf8_batteriespannung') }} V. Netzteil/Batterie prüfen."
+
+  - id: standheizung_zeitplan_start
+    alias: Standheizung – Vorheizen nach Zeitplan
+    mode: single
+    triggers:
+      - trigger: time
+        at: input_datetime.standheizung_startzeit
+    conditions:
+      - condition: state
+        entity_id: input_boolean.standheizung_zeitplan
+        state: "on"
+      - condition: template
+        value_template: >-
+          {{ not is_state('input_select.standheizung_wiederholung', 'Werktags')
+             or now().weekday() < 5 }}
+    actions:
+      # "Einmalig" wird auch dann verbraucht, wenn es zum Heizen zu warm ist
+      - if:
+          - condition: state
+            entity_id: input_select.standheizung_wiederholung
+            state: Einmalig
+        then:
+          - action: input_boolean.turn_off
+            target:
+              entity_id: input_boolean.standheizung_zeitplan
+      - condition: template
+        value_template: >-
+          {{ states('sensor.raum_temperatur') | float(99)
+             < states('input_number.standheizung_nur_unter') | float(0) }}
+      # Läuft die Heizung schon (von Hand gestartet), kein Zeitlimit setzen
+      - condition: template
+        value_template: >-
+          {{ not states('sensor.diesel_standheizung_5bacf8_heizungsstatus').startswith('EIN') }}
+      - action: script.standheizung_starten
+      - condition: template
+        value_template: >-
+          {{ states('sensor.diesel_standheizung_5bacf8_heizungsstatus').startswith('EIN')
+             and states('input_number.standheizung_heizdauer') | int(0) > 0 }}
+      - action: timer.start
+        target:
+          entity_id: timer.standheizung_heizdauer
+        data:
+          duration: "{{ states('input_number.standheizung_heizdauer') | int * 60 }}"
+
+  - id: standheizung_heizdauer_abgelaufen
+    alias: Standheizung – Heizdauer abgelaufen
+    mode: single
+    triggers:
+      - trigger: event
+        event_type: timer.finished
+        event_data:
+          entity_id: timer.standheizung_heizdauer
+    actions:
+      - wait_template: >-
+          {{ states('sensor.diesel_standheizung_5bacf8_heizungsstatus').startswith('EIN') }}
+        timeout: "00:30:00"
+        continue_on_timeout: false
+      - action: switch.turn_off
+        target:
+          entity_id: switch.diesel_standheizung_5bacf8_heizung_ein_aus
+
+  - id: standheizung_heizdauer_abbrechen
+    alias: Standheizung – Heizdauer-Timer abbrechen
+    description: Wird die Heizung vorher ausgeschaltet, verfällt das Zeitlimit.
+    triggers:
+      - trigger: state
+        entity_id: sensor.diesel_standheizung_5bacf8_heizungsstatus
+        to:
+          - "Kühlphase"
+          - "AUS"
+    actions:
+      - action: timer.cancel
+        target:
+          entity_id: timer.standheizung_heizdauer
+
+  - id: standheizung_vollgetankt
+    alias: Standheizung – Vollgetankt
+    triggers:
+      - trigger: state
+        entity_id: input_button.standheizung_getankt
+    conditions:
+      - condition: template
+        value_template: >-
+          {{ has_value('sensor.diesel_standheizung_5bacf8_dieselverbrauch_gesamt') }}
+    actions:
+      - action: input_number.set_value
+        target:
+          entity_id: input_number.standheizung_stand_beim_tanken
+        data:
+          value: >-
+            {{ states('sensor.diesel_standheizung_5bacf8_dieselverbrauch_gesamt') | float }}
+
+  - id: standheizung_tank_fast_leer
+    alias: Standheizung – Tank fast leer
+    triggers:
+      - trigger: numeric_state
+        entity_id: sensor.standheizung_tankinhalt
+        below: input_number.standheizung_tank_warnung
+    actions:
+      - action: notify.notify
+        data:
+          title: Standheizung – Tank fast leer
+          message: "Noch etwa {{ states('sensor.standheizung_tankinhalt') }} L Diesel."
