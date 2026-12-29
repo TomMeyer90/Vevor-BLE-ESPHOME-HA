@@ -1,4 +1,4 @@
-# Vevor Diesel-Standheizung (BLE): ESPHome + Home Assistant
+# Vevor Diesel-Standheizung (BLE): ESPHome + Home Assistant + Dashboard
 
 Erweiterung zu [Knutnoh/Vevor-BLE-ESPHOME](https://github.com/Knutnoh/Vevor-BLE-ESPHOME) (MIT-Lizenz;
 beim Veröffentlichen den Lizenzhinweis des Originals beibehalten).
