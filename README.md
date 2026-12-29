@@ -104,3 +104,11 @@ Zusätzlich gibt es ein Sicherheitsnetz: steht die Heizung 60 Minuten auf „AUS
 wird ebenfalls abgeschaltet (zweiten Auslöser `leerlauf` löschen, wenn das nicht gewünscht ist).
 
 **Sicherheitshinweis:** Die Heizung nie im Betrieb vom Strom trennen – immer erst die Kühlphase abwarten.
+
+
+
+
+
+## Mitwirkende
+- Basis: [Knutnoh](https://github.com/Knutnoh)
+- Erweiterungen: TomMeyer90, mit Unterstützung von Claude (Anthropic)
