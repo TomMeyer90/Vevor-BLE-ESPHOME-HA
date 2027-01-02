@@ -108,4 +108,4 @@ wird ebenfalls abgeschaltet (zweiten Auslöser `leerlauf` löschen, wenn das nic
 ## Mitwirkende
 
 - Basis: [Knutnoh](https://github.com/Knutnoh)
-- Erweiterungen: TomMeyer90, mit Unterstützung von Claude (Anthropic) 
+- Erweiterungen: TomMeyer90, mit Unterstützung von Claude (Anthropic)
