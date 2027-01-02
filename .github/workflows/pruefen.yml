@@ -1,0 +1,77 @@
+name: Prüfen
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  yaml:
+    name: YAML und Vorlagen
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pyyaml jinja2
+      - name: Dateien prüfen
+        run: |
+          python - <<'PY'
+          import glob, sys, yaml, jinja2
+
+          class Lader(yaml.SafeLoader):
+              pass
+          for tag in ("!secret", "!lambda", "!include", "!include_dir_named"):
+              Lader.add_constructor(tag, lambda l, n: l.construct_scalar(n))
+
+          env = jinja2.Environment()
+          fehler = []
+
+          def vorlagen(o, datei):
+              if isinstance(o, dict):
+                  for v in o.values():
+                      vorlagen(v, datei)
+              elif isinstance(o, list):
+                  for v in o:
+                      vorlagen(v, datei)
+              elif isinstance(o, str) and ("{{" in o or "{%" in o):
+                  try:
+                      env.parse(o)
+                  except jinja2.TemplateSyntaxError as e:
+                      fehler.append(f"{datei}: Vorlage fehlerhaft: {e}")
+
+          dateien = glob.glob("esphome/*.yaml") + glob.glob("homeassistant/*.yaml")
+          if not dateien:
+              fehler.append("Keine YAML-Dateien in esphome/ und homeassistant/ gefunden")
+          for datei in dateien:
+              try:
+                  with open(datei, encoding="utf-8") as f:
+                      inhalt = yaml.load(f, Loader=Lader)
+              except yaml.YAMLError as e:
+                  fehler.append(f"{datei}: {e}")
+                  continue
+              if datei.startswith("homeassistant/"):
+                  vorlagen(inhalt, datei)
+              print("geprüft:", datei)
+
+          print("\n".join(fehler))
+          sys.exit(1 if fehler else 0)
+          PY
+
+  esphome:
+    name: ESPHome kompilieren
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install esphome
+      - name: Test-Zugangsdaten anlegen
+        run: |
+          printf 'wifi_ssid: "test"\nwifi_password: "testtest123"\n' > esphome/secrets.yaml
+      - run: esphome compile esphome/vevor-standheizung.yaml
